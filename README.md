@@ -82,7 +82,7 @@ go build -o bin/agent ./cmd/agent
 export DEEPSEEK_API_KEY="your-deepseek-api-key"
 export GITHUB_TOKEN="your-github-token" # 可选，提高 GitHub API 限额
 
-# 终端 1：启动 Coordinator（常驻服务 + Web 面板 http://127.0.0.1:8080）
+# 终端 1：启动 Coordinator, 然后开启常驻服务（打开 http://127.0.0.1:8080，或者任意修改你想使用的端口）
 ./bin/coordinator --host 127.0.0.1 --port 9000 --serve :8080
 
 # 终端 2/3/4：分别启动工作节点 B、C、D

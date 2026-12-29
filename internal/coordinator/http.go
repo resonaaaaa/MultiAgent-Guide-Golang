@@ -389,6 +389,26 @@ const dashboardHTML = `<!doctype html>
   pre { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px; overflow-x: auto; white-space: pre-wrap; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; background: #dcfce7; color: #166534; }
   .badge.offline { background: #fee2e2; color: #991b1b; }
+  .md-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .md-header h3 { margin: 0; }
+  .btn-toggle { margin-top: 0; background: #f3f4f6; color: #1f2937; border: 1px solid #d1d5db; padding: 6px 10px; font-size: 13px; }
+  .btn-toggle:hover { background: #e5e7eb; }
+  .md-body { line-height: 1.65; }
+  .md-body h1, .md-body h2, .md-body h3, .md-body h4 { margin: 16px 0 8px; line-height: 1.3; }
+  .md-body h1 { font-size: 1.5em; border-bottom: 1px solid #e5e7eb; padding-bottom: 6px; }
+  .md-body h2 { font-size: 1.25em; border-bottom: 1px solid #f3f4f6; padding-bottom: 4px; }
+  .md-body p { margin: 8px 0; }
+  .md-body ul, .md-body ol { margin: 8px 0; padding-left: 22px; }
+  .md-body li { margin: 4px 0; }
+  .md-body blockquote { margin: 10px 0; padding: 6px 12px; border-left: 4px solid #cbd5e1; color: #4b5563; background: #f8fafc; border-radius: 0 6px 6px 0; }
+  .md-body code { background: #f3f4f6; padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+  .md-body pre code { background: transparent; padding: 0; font-size: 0.88em; }
+  .md-body table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  .md-body th, .md-body td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; }
+  .md-body th { background: #f9fafb; font-weight: 600; }
+  .md-body hr { border: none; border-top: 1px solid #e5e7eb; margin: 16px 0; }
+  .md-body a { color: #2563eb; text-decoration: none; }
+  .md-body a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -420,8 +440,12 @@ const dashboardHTML = `<!doctype html>
   </div>
 
   <div class="card">
-    <h3>生成的 Markdown 指南</h3>
-    <pre id="markdown">暂无结果</pre>
+    <div class="md-header">
+      <h3>生成的 Markdown 指南</h3>
+      <button type="button" class="btn-toggle" id="mdToggle" onclick="toggleMarkdownView()">查看原文</button>
+    </div>
+    <div id="markdownRendered" class="md-body" style="margin-top: 12px;">暂无结果</div>
+    <pre id="markdown" style="display: none; margin-top: 12px;">暂无结果</pre>
   </div>
 
 <script>
@@ -442,11 +466,140 @@ async function refreshNodes() {
 refreshNodes();
 setInterval(refreshNodes, 3000);
 
+let showRawMarkdown = false;
+
+function toggleMarkdownView() {
+  showRawMarkdown = !showRawMarkdown;
+  document.getElementById('markdownRendered').style.display = showRawMarkdown ? 'none' : 'block';
+  document.getElementById('markdown').style.display = showRawMarkdown ? 'block' : 'none';
+  document.getElementById('mdToggle').textContent = showRawMarkdown ? '渲染预览' : '查看原文';
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderInline(text) {
+  let out = escapeHtml(text);
+  const codes = [];
+  out = out.replace(/\x60([^\x60]+)\x60/g, (_, code) => {
+    const idx = codes.length;
+    codes.push('<code>' + code + '</code>');
+    return '\x00C' + idx + '\x00';
+  });
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  out = out.replace(/\x00C(\d+)\x00/g, (_, idx) => codes[Number(idx)]);
+  return out;
+}
+
+function renderMarkdown(md) {
+  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  let html = '';
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trim() === '') { i++; continue; }
+
+    // Fenced code block
+    const fence = line.match(/^\x60\x60\x60(\w*)/);
+    if (fence) {
+      const lang = fence[1] ? ' class="language-' + escapeHtml(fence[1]) + '"' : '';
+      let code = '';
+      i++;
+      while (i < lines.length && !lines[i].startsWith('\x60\x60\x60')) {
+        code += lines[i] + '\n';
+        i++;
+      }
+      if (i < lines.length) i++;
+      html += '<pre><code' + lang + '>' + escapeHtml(code.replace(/\n$/, '')) + '</code></pre>';
+      continue;
+    }
+
+    // Heading
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (heading) {
+      const lvl = heading[1].length;
+      html += '<h' + lvl + '>' + renderInline(heading[2]) + '</h' + lvl + '>';
+      i++; continue;
+    }
+
+    // Horizontal rule
+    if (/^(\s*[-*_]\s*){3,}$/.test(line)) {
+      html += '<hr>';
+      i++; continue;
+    }
+
+    // Blockquote
+    if (line.startsWith('>')) {
+      const quoteLines = [];
+      while (i < lines.length && lines[i].startsWith('>')) {
+        quoteLines.push(lines[i].replace(/^>\s?/, ''));
+        i++;
+      }
+      html += '<blockquote>' + quoteLines.map(renderInline).join('<br>') + '</blockquote>';
+      continue;
+    }
+
+    // Table
+    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      const splitRow = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+      const headers = splitRow(line);
+      i += 2;
+      html += '<table><thead><tr>' + headers.map(h => '<th>' + renderInline(h) + '</th>').join('') + '</tr></thead><tbody>';
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') {
+        const cols = splitRow(lines[i]);
+        html += '<tr>' + cols.map(c => '<td>' + renderInline(c) + '</td>').join('') + '</tr>';
+        i++;
+      }
+      html += '</tbody></table>';
+      continue;
+    }
+
+    // Unordered list
+    if (/^\s*[-*]\s+/.test(line)) {
+      html += '<ul>';
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        html += '<li>' + renderInline(lines[i].replace(/^\s*[-*]\s+/, '')) + '</li>';
+        i++;
+      }
+      html += '</ul>';
+      continue;
+    }
+
+    // Ordered list
+    if (/^\s*\d+\.\s+/.test(line)) {
+      html += '<ol>';
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        html += '<li>' + renderInline(lines[i].replace(/^\s*\d+\.\s+/, '')) + '</li>';
+        i++;
+      }
+      html += '</ol>';
+      continue;
+    }
+
+    // Paragraph
+    const para = [];
+    while (i < lines.length && lines[i].trim() !== '' && !/^(\x60\x60\x60|#{1,6}\s|>|\s*[-*]\s+|\s*\d+\.\s+|(\s*[-*_]\s*){3,}$)/.test(lines[i])) {
+      if (lines[i].includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) break;
+      para.push(lines[i]);
+      i++;
+    }
+    html += '<p>' + para.map(renderInline).join('<br>') + '</p>';
+  }
+  return html;
+}
+
+function setMarkdownContent(text) {
+  document.getElementById('markdown').textContent = text;
+  document.getElementById('markdownRendered').innerHTML = renderMarkdown(text);
+}
+
 async function submitRun() {
   const eventsEl = document.getElementById('events');
-  const mdEl = document.getElementById('markdown');
   eventsEl.textContent = '提交中...\n';
-  mdEl.textContent = '生成中...';
+  setMarkdownContent('生成中...');
   const res = await fetch('/api/v1/guides', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -472,12 +625,12 @@ async function submitRun() {
     logEvent(e);
     es.close();
     const mdRes = await fetch(data.markdown_url);
-    mdEl.textContent = await mdRes.text();
+    setMarkdownContent(await mdRes.text());
   });
   es.addEventListener('failed', (e) => {
     logEvent(e);
     es.close();
-    mdEl.textContent = '生成失败，请查看上方事件日志。';
+    setMarkdownContent('生成失败，请查看上方事件日志。');
   });
 }
 </script>
