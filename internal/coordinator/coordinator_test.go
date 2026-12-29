@@ -369,6 +369,9 @@ func TestHTTPServiceSubmitSSEAndMarkdown(t *testing.T) {
 			sawCompleted = true
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("error reading SSE: %v", err)
+	}
 	if !sawCompleted {
 		t.Fatal("did not receive completed SSE event")
 	}
